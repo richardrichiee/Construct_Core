@@ -169,13 +169,14 @@ class AppUrls {
     return '${baseUrl}api/Construction/General/v1/DashBoard/$accessPoint/$time?Type=$type$monthParam';
   }
 
-  /// Endpoint: GET /api/Construction/LeaveApplication/v1/List/{Page}/{timeStamp}/{accessPoint}
+  /// Endpoint: GET /api/Construction/LeaveApplication/v1/List/{userId}/{timeStamp}/{accessPoint}
+  /// (Note: Swagger labels the first path parameter `{Page}`, but the backend expects `userId`.)
   static String getLeaveApplicationListUrl({
-    int page = 1,
+    required int userId,
     required String accessPoint,
   }) {
     final time = timestamp;
-    return '${baseUrl}api/Construction/LeaveApplication/v1/List/$page/$time/$accessPoint';
+    return '${baseUrl}api/Construction/LeaveApplication/v1/List/$userId/$time/$accessPoint';
   }
 
   /// Endpoint: GET /api/Construction/LeaveApplication/v1/Get/{id}/{timeStamp}/{accessPoint}

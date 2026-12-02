@@ -97,7 +97,7 @@ class LeaveService {
       final userId = user?.userId ?? 2;
 
       final url = AppUrls.getLeaveApplicationListUrl(
-        page: 1,
+        userId: userId,
         accessPoint: accessPoint,
       );
 
@@ -346,7 +346,9 @@ class LeaveService {
           if (cleanErr.isNotEmpty) {
             String userFriendlyErr = cleanErr;
             if (cleanErr.toLowerCase().contains('subquery') ||
-                cleanErr.toLowerCase().contains('statement has been terminated')) {
+                cleanErr.toLowerCase().contains(
+                  'statement has been terminated',
+                )) {
               userFriendlyErr =
                   'Server error calculating leave balance (multiple branch records exist for this leave type in the database). Please contact your administrator.';
             }
@@ -948,8 +950,7 @@ class LeaveService {
       if (accessPoint == null) return false;
       final user = await LocalStorageService.getUser();
       final userId = user?.userId ?? 2;
-      final homeBranchId =
-          await LocalStorageService.getEffectiveUserBranchId();
+      final homeBranchId = await LocalStorageService.getEffectiveUserBranchId();
       final defaultBranchId = homeBranchId.toString();
       final raw = itemData?['raw'] as Map<String, dynamic>?;
       String branchId =
@@ -967,9 +968,9 @@ class LeaveService {
         try {
           final leaveCancelMenuCode =
               await LocalStorageService.getMenuCodeForModule(
-            MenuModuleType.leaveCancellation,
-            fallback: 5106,
-          );
+                MenuModuleType.leaveCancellation,
+                fallback: 5106,
+              );
           final rights = await UserRightsService().fetchUserRights(
             menuCode: leaveCancelMenuCode,
             branchId: homeBranchId,
@@ -1032,15 +1033,17 @@ class LeaveService {
           if (data['value'] is List && (data['value'] as List).isNotEmpty) {
             final first = (data['value'] as List).first;
             if (first is Map) {
-              final errMsg = (first['ERRORMESSAGE'] ??
-                      first['ErrorMessage'] ??
-                      first['Message'])
-                  ?.toString()
-                  .trim() ??
+              final errMsg =
+                  (first['ERRORMESSAGE'] ??
+                          first['ErrorMessage'] ??
+                          first['Message'])
+                      ?.toString()
+                      .trim() ??
                   '';
               if (errMsg.isNotEmpty) {
                 final lower = errMsg.toLowerCase();
-                final isSuccess = lower.contains('success') ||
+                final isSuccess =
+                    lower.contains('success') ||
                     lower.contains('saved') ||
                     lower.contains('deleted') ||
                     lower.contains('ok') ||

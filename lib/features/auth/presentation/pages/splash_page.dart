@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/network/server_health_service.dart';
 import '../../../../core/storage/local_storage_service.dart';
 
 class SplashPage extends StatefulWidget {
@@ -15,6 +16,9 @@ class _SplashPageState extends State<SplashPage>
     with SingleTickerProviderStateMixin {
   late AnimationController _fadeController;
   late Animation<double> _fadeAnimation;
+
+  String? _connectionError;
+  bool _isRetrying = false;
 
   @override
   void initState() {
@@ -40,6 +44,7 @@ class _SplashPageState extends State<SplashPage>
 
   Future<String> _determineInitialRoute() async {
     try {
+      await LocalStorageService.getBaseUrl();
       final isLoggedIn = await LocalStorageService.isLoggedIn();
       final user = await LocalStorageService.getUser();
 
@@ -72,14 +77,43 @@ class _SplashPageState extends State<SplashPage>
     return '/company-access';
   }
 
-  Future<void> _checkAuthSession() async {
-    // Displays splash screen for at least 2.5 seconds for a smooth brand impression
-    final minSplashDelay = Future.delayed(const Duration(milliseconds: 2500));
+  Future<void> _checkAuthSession({bool skipSplashDelay = false}) async {
+    if (skipSplashDelay && mounted) {
+      setState(() => _isRetrying = true);
+    }
+
+    // Displays splash screen for at least 2.5 seconds on initial launch
+    final minSplashDelay = skipSplashDelay
+        ? Future<void>.value()
+        : Future.delayed(const Duration(milliseconds: 2500));
+
     final targetRoute = await _determineInitialRoute();
+    final needsLiveServer =
+        targetRoute == '/dashboard' || targetRoute == '/biometric-verify';
+
+    ServerHealthResult? health;
+    if (needsLiveServer) {
+      health = await ServerHealthService.checkServerReachable();
+    }
     await minSplashDelay;
 
+    if (!mounted) return;
+
+    if (needsLiveServer && health != null && !health.isReachable) {
+      setState(() {
+        _isRetrying = false;
+        _connectionError = health!.message;
+      });
+      return;
+    }
+
+    context.go(targetRoute);
+  }
+
+  Future<void> _signOutFromError() async {
+    await LocalStorageService.clearUserSession();
     if (mounted) {
-      context.go(targetRoute);
+      context.go('/login');
     }
   }
 
@@ -92,9 +126,98 @@ class _SplashPageState extends State<SplashPage>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Centered Construction App Logo
+          // 1. Centered Construction App Logo or Server/Connection Error View
           Center(
-            child: FadeTransition(
+            child: _connectionError != null
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF2F2),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFFFECACA),
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.cloud_off_rounded,
+                            size: 40,
+                            color: Color(0xFFDC2626),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        Text(
+                          'Unable to Connect',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 19,
+                            fontWeight: FontWeight.bold,
+                            color: const Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _connectionError!,
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 14,
+                            height: 1.45,
+                            color: const Color(0xFF64748B),
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: _isRetrying
+                                ? null
+                                : () => _checkAuthSession(skipSplashDelay: true),
+                            icon: _isRetrying
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.refresh_rounded, size: 20),
+                            label: Text(
+                              _isRetrying ? 'Checking...' : 'Retry',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 15,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF1E3A8A),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextButton(
+                          onPressed: _isRetrying ? null : _signOutFromError,
+                          child: Text(
+                            'Sign Out',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF64748B),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : FadeTransition(
               opacity: _fadeAnimation,
               child: Image.asset(
                 'assets/images/construction_logo.png',

@@ -11,12 +11,13 @@ class BranchService {
     ),
   );
 
-  Future<List<BranchModel>> fetchBranches() async {
+  Future<List<BranchModel>> fetchBranches({
+    bool allowCacheFallback = true,
+  }) async {
     try {
       final accessPoint = await LocalStorageService.getAccessPoint();
       if (accessPoint == null || accessPoint.isEmpty) {
-        final cached = await LocalStorageService.getBranches();
-        return cached;
+        return allowCacheFallback ? await LocalStorageService.getBranches() : [];
       }
       final user = await LocalStorageService.getUser();
       final userId = user?.userId ?? 2;
@@ -44,6 +45,10 @@ class BranchService {
         }
       }
     } catch (_) {}
+
+    if (!allowCacheFallback) {
+      return [];
+    }
 
     // Fallback to locally cached branches ONLY if network request failed
     try {

@@ -165,10 +165,7 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
     });
   }
 
-  void _showWarningDialog({
-    required String title,
-    required String message,
-  }) {
+  void _showWarningDialog({required String title, required String message}) {
     if (!mounted) return;
     showDialog(
       context: context,
@@ -325,14 +322,18 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
     final remarks = _remarksController.text.trim().isNotEmpty
         ? _remarksController.text.trim()
         : (itemsToSubmit.isNotEmpty ? itemsToSubmit.first.reason : '');
-    final totalAmount =
-        itemsToSubmit.fold(0.0, (sum, item) => sum + item.amount);
+    final totalAmount = itemsToSubmit.fold(
+      0.0,
+      (sum, item) => sum + item.amount,
+    );
 
     final isApproverLevel3 = _userRights?.transactions == 3;
 
     debugPrint('====================================================');
     debugPrint('📝 [ApplyClaimDialog] Submitting Claim (debounced):');
-    debugPrint('   Date: $claimDateStr, Total: ₹$totalAmount, Remarks: $remarks');
+    debugPrint(
+      '   Date: $claimDateStr, Total: ₹$totalAmount, Remarks: $remarks',
+    );
     debugPrint('   Approver Level 3 (Manager): $isApproverLevel3');
     debugPrint('   Tail Items Count: ${itemsToSubmit.length}');
 
@@ -351,7 +352,8 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
 
       if (result.success) {
         Navigator.pop(context, true);
-        final isApprover = result.approvalStatus == 'A' || _userRights?.transactions == 3;
+        final isApprover =
+            result.approvalStatus == 'A' || _userRights?.transactions == 3;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -363,15 +365,13 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
           ),
         );
       } else {
-        final errorMsg = result.errorMessage ?? 'Failed to submit claim. Please try again.';
+        final errorMsg =
+            result.errorMessage ?? 'Failed to submit claim. Please try again.';
         debugPrint('❌ [ApplyClaimDialog] Showing Error Dialog: $errorMsg');
         setState(() {
           _errorMessage = errorMsg;
         });
-        _showWarningDialog(
-          title: 'Submission Failed',
-          message: errorMsg,
-        );
+        _showWarningDialog(title: 'Submission Failed', message: errorMsg);
       }
     }
   }
@@ -390,7 +390,8 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
           top: 20,
           left: 20,
           right: 20,
-          bottom: MediaQuery.of(context).viewInsets.bottom +
+          bottom:
+              MediaQuery.of(context).viewInsets.bottom +
               MediaQuery.of(context).padding.bottom +
               20,
         ),
@@ -455,9 +456,13 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                                 borderRadius: BorderRadius.circular(10),
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 12),
+                                    horizontal: 12,
+                                    vertical: 12,
+                                  ),
                                   decoration: BoxDecoration(
-                                    border: Border.all(color: AppColors.cardBorder),
+                                    border: Border.all(
+                                      color: AppColors.cardBorder,
+                                    ),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Row(
@@ -468,8 +473,11 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                                         dateFormat.format(_claimDate),
                                         style: const TextStyle(fontSize: 13),
                                       ),
-                                      const Icon(Icons.calendar_today_rounded,
-                                          size: 16, color: AppColors.primary),
+                                      const Icon(
+                                        Icons.calendar_today_rounded,
+                                        size: 16,
+                                        color: AppColors.primary,
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -493,8 +501,10 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                     TextField(
                       controller: _remarksController,
                       decoration: const InputDecoration(
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -540,9 +550,13 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                                   borderRadius: BorderRadius.circular(10),
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 12),
+                                      horizontal: 10,
+                                      vertical: 12,
+                                    ),
                                     decoration: BoxDecoration(
-                                      border: Border.all(color: AppColors.cardBorder),
+                                      border: Border.all(
+                                        color: AppColors.cardBorder,
+                                      ),
                                       borderRadius: BorderRadius.circular(10),
                                       color: Colors.white,
                                     ),
@@ -554,8 +568,11 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                                           dateFormat.format(_itemDate),
                                           style: const TextStyle(fontSize: 12),
                                         ),
-                                        const Icon(Icons.calendar_today_rounded,
-                                            size: 14, color: AppColors.primary),
+                                        const Icon(
+                                          Icons.calendar_today_rounded,
+                                          size: 14,
+                                          color: AppColors.primary,
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -574,18 +591,25 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                                   decoration: const InputDecoration(
                                     labelText: 'Category',
                                     contentPadding: EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 10),
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
                                   ),
                                   items: _categories.map((cat) {
                                     return DropdownMenuItem(
                                       value: cat,
-                                      child: Text(cat.name, style: const TextStyle(fontSize: 12)),
+                                      child: Text(
+                                        cat.name,
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
                                     );
                                   }).toList(),
                                   onChanged: (cat) {
                                     if (cat != null) {
                                       setState(() => _selectedCategory = cat);
-                                      _fetchRateForCategory(cat.value.toString());
+                                      _fetchRateForCategory(
+                                        cat.value.toString(),
+                                      );
                                     }
                                   },
                                 ),
@@ -618,7 +642,9 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                                         ? const Color(0xFFF1F5F9)
                                         : null,
                                     contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 10),
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
                                   ),
                                   onChanged: (_) => setState(() {}),
                                 ),
@@ -631,7 +657,9 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                                   decoration: const InputDecoration(
                                     labelText: 'Qty',
                                     contentPadding: EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 10),
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
                                   ),
                                   onChanged: (_) => setState(() {}),
                                 ),
@@ -639,18 +667,25 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                               const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 12),
+                                  horizontal: 10,
+                                  vertical: 12,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.primary.withValues(alpha: 0.1),
+                                  color: AppColors.primary.withValues(
+                                    alpha: 0.1,
+                                  ),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('Amount',
-                                        style: TextStyle(
-                                            fontSize: 10,
-                                            color: AppColors.primary)),
+                                    const Text(
+                                      'Amount',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
                                     Text(
                                       '₹ ${_currentItemAmount.toStringAsFixed(0)}',
                                       style: const TextStyle(
@@ -671,7 +706,9 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                             decoration: const InputDecoration(
                               labelText: 'Item Description / Reason',
                               contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 10),
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -758,8 +795,11 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                                     ),
                                   ),
                                   IconButton(
-                                    icon: const Icon(Icons.delete_outline,
-                                        size: 18, color: AppColors.error),
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 18,
+                                      color: AppColors.error,
+                                    ),
                                     onPressed: () {
                                       setState(() {
                                         _tailItems.removeAt(index);
@@ -816,7 +856,8 @@ class _ApplyClaimDialogState extends State<ApplyClaimDialog> {
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: (_isSubmitting ||
+                        onPressed:
+                            (_isSubmitting ||
                                 _isLoadingRights ||
                                 (_userRights?.isHierarchyMissing == true))
                             ? null

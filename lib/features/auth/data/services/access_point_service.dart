@@ -6,23 +6,29 @@ class AccessPointResult {
   final bool isSuccess;
   final String? accessPoint;
   final String? companyImageUrl;
+  final String? baseUrl;
   final String? errorMessage;
 
   AccessPointResult({
     required this.isSuccess,
     this.accessPoint,
     this.companyImageUrl,
+    this.baseUrl,
     this.errorMessage,
   });
 }
 
 class AccessPointService {
-  final Dio _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 15),
-      receiveTimeout: const Duration(seconds: 15),
-    ),
-  );
+  final Dio _dio;
+
+  AccessPointService({Dio? dio})
+      : _dio = dio ??
+            Dio(
+              BaseOptions(
+                connectTimeout: const Duration(seconds: 15),
+                receiveTimeout: const Duration(seconds: 15),
+              ),
+            );
 
   Future<String?> ensureCompanyImageUrl() async {
     try {
@@ -55,6 +61,14 @@ class AccessPointService {
           final firstItem = (data['value'] as List).first;
           final accessPoint = firstItem['AccessPoint'] as String?;
           final companyImageUrl = firstItem['CompanyImageUrl'] as String?;
+          final rawBaseUrl = firstItem['BaseUrl'] ??
+              firstItem['baseUrl'] ??
+              firstItem['BaseURL'];
+          final baseUrlStr = rawBaseUrl?.toString().trim();
+          final normalizedBaseUrl =
+              (baseUrlStr != null && baseUrlStr.isNotEmpty)
+                  ? AppUrls.normalizeBaseUrl(baseUrlStr)
+                  : null;
 
           if (accessPoint != null && accessPoint.isNotEmpty) {
             final oldAccessPoint = await LocalStorageService.getAccessPoint();
@@ -69,11 +83,17 @@ class AccessPointService {
             if (companyImageUrl != null && companyImageUrl.isNotEmpty) {
               await LocalStorageService.saveCompanyImageUrl(companyImageUrl);
             }
+            if (normalizedBaseUrl != null) {
+              await LocalStorageService.saveBaseUrl(normalizedBaseUrl);
+            } else {
+              await LocalStorageService.clearBaseUrl();
+            }
 
             return AccessPointResult(
               isSuccess: true,
               accessPoint: accessPoint,
               companyImageUrl: companyImageUrl,
+              baseUrl: normalizedBaseUrl ?? AppUrls.baseUrl,
             );
           }
         }

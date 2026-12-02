@@ -27,21 +27,48 @@ class _ApplyLeavePageState extends State<ApplyLeavePage> {
 
   Future<void> _loadBalances() async {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
-    final details = await _employeeService.fetchEmployeeDashboard(date: today);
-    var balances = List<LeaveBalanceItem>.from(details?.leaveBalances ?? []);
-    final masterTypes = await _leaveService.fetchLeaveMasterTypes();
-    if (balances.isEmpty) {
-      balances = masterTypes;
+    final results = await Future.wait([
+      _leaveService.fetchLeaveMasterTypes(),
+      _employeeService.fetchEmployeeDashboard(date: today),
+    ]);
+
+    final masterTypes = results[0] as List<LeaveBalanceItem>;
+    final details = results[1] as EmployeeDetailsModel?;
+    final dashboardBalances = details?.leaveBalances ?? const <LeaveBalanceItem>[];
+
+    final List<LeaveBalanceItem> balances;
+    if (masterTypes.isEmpty) {
+      // Fallback to EmployeeDashBoard if LeaveMaster returns empty
+      balances = List<LeaveBalanceItem>.from(dashboardBalances);
     } else {
-      for (final m in masterTypes) {
-        if (!balances.any((b) =>
-            b.leaveId == m.leaveId ||
-            b.leaveName.trim().toLowerCase() ==
-                m.leaveName.trim().toLowerCase())) {
-          balances.add(m);
+      // Use LeaveMaster as the primary list of leave types and pull counts
+      // from EmployeeDashBoard when available.
+      balances = masterTypes.map((master) {
+        final masterNameLower = master.leaveName.trim().toLowerCase();
+        LeaveBalanceItem? matched;
+        for (final bal in dashboardBalances) {
+          final sameId = master.leaveId > 0 && bal.leaveId == master.leaveId;
+          final sameName = bal.leaveName.trim().toLowerCase() == masterNameLower;
+          if (sameId || sameName) {
+            matched = bal;
+            break;
+          }
         }
-      }
+
+        if (matched == null) {
+          return master;
+        }
+
+        return LeaveBalanceItem(
+          leaveId: master.leaveId > 0 ? master.leaveId : matched.leaveId,
+          leaveName: master.leaveName,
+          opening: matched.opening,
+          taken: matched.taken,
+          closing: master.isLossOfPay ? 0.0 : matched.closing,
+        );
+      }).toList();
     }
+
     if (mounted) {
       setState(() {
         _leaveBalances = balances;

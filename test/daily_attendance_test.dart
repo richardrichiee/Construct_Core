@@ -55,7 +55,10 @@ class MockDailyAttendanceService extends DailyAttendanceService {
   bool deleteCalled = false;
 
   @override
-  Future<List<CalculationPeriodItem>> fetchCalculationPeriods({int? branchId, int page = 1}) async {
+  Future<List<CalculationPeriodItem>> fetchCalculationPeriods({
+    int? branchId,
+    int page = 1,
+  }) async {
     return mockPeriods;
   }
 
@@ -86,7 +89,8 @@ class MockDailyAttendanceService extends DailyAttendanceService {
   }
 
   @override
-  Future<({bool isSuccess, String? errorMessage, dynamic rawResponse})> saveDailyAttendance({
+  Future<({bool isSuccess, String? errorMessage, dynamic rawResponse})>
+  saveDailyAttendance({
     int id = 0,
     required int calcId,
     required int branchId,
@@ -99,7 +103,9 @@ class MockDailyAttendanceService extends DailyAttendanceService {
   }
 
   @override
-  Future<({bool isSuccess, String? errorMessage})> deleteDailyAttendance(int id) async {
+  Future<({bool isSuccess, String? errorMessage})> deleteDailyAttendance(
+    int id,
+  ) async {
     deleteCalled = true;
     return (isSuccess: true, errorMessage: null);
   }
@@ -107,10 +113,10 @@ class MockDailyAttendanceService extends DailyAttendanceService {
 
 class MockBranchService extends BranchService {
   @override
-  Future<List<BranchModel>> fetchBranches() async {
-    return [
-      BranchModel(value: 44, name: 'AAA-PARAVUR (26-27)'),
-    ];
+  Future<List<BranchModel>> fetchBranches({
+    bool allowCacheFallback = true,
+  }) async {
+    return [BranchModel(value: 44, name: 'AAA-PARAVUR (26-27)')];
   }
 }
 
@@ -161,55 +167,67 @@ void main() {
       expect(grp.name, 'Carpentry Team');
     });
 
-    test('DailyAttendanceWorkerItem parses 24hr time and normalizes to 12hr AM/PM', () {
-      final worker = DailyAttendanceWorkerItem.fromJson({
-        'DailyAttendID': '101',
-        'EmployeeID': '1432',
-        'EmployeeName': 'A-1 - 2432',
-        'InTime': '8:00',
-        'OutTime': '18:00',
-        'Date': '2026-11-08',
-      });
+    test(
+      'DailyAttendanceWorkerItem parses 24hr time and normalizes to 12hr AM/PM',
+      () {
+        final worker = DailyAttendanceWorkerItem.fromJson({
+          'DailyAttendID': '101',
+          'EmployeeID': '1432',
+          'EmployeeName': 'A-1 - 2432',
+          'InTime': '8:00',
+          'OutTime': '18:00',
+          'Date': '2026-11-08',
+        });
 
-      expect(worker.dailyAttendId, 101);
-      expect(worker.employeeId, '1432');
-      expect(worker.employeeName, 'A-1 - 2432');
-      expect(worker.labourCode, '2432');
-      expect(worker.inTime, '08:00');
-      expect(worker.inTimeMr, 'AM');
-      expect(worker.outTime, '06:00');
-      expect(worker.outTimeMr, 'PM');
+        expect(worker.dailyAttendId, 101);
+        expect(worker.employeeId, '1432');
+        expect(worker.employeeName, 'A-1 - 2432');
+        expect(worker.labourCode, '2432');
+        expect(worker.inTime, '08:00');
+        expect(worker.inTimeMr, 'AM');
+        expect(worker.outTime, '06:00');
+        expect(worker.outTimeMr, 'PM');
 
-      // Test format back to 24-hr for backend Save API
-      expect(worker.formattedInTimeForSave, '08:00');
-      expect(worker.formattedOutTimeForSave, '18:00');
+        // Test format back to 24-hr for backend Save API
+        expect(worker.formattedInTimeForSave, '08:00');
+        expect(worker.formattedOutTimeForSave, '18:00');
 
-      final tailJson = worker.toTailJson(targetDate: '08/11/2026');
-      expect(tailJson['EmployeeID'], '1432');
-      expect(tailJson['InTime'], '08:00');
-      expect(tailJson['OutTime'], '18:00');
-      expect(tailJson['Date'], '2026-11-08');
-    });
+        final tailJson = worker.toTailJson(targetDate: '08/11/2026');
+        expect(tailJson['EmployeeID'], '1432');
+        expect(tailJson['InTime'], '08:00');
+        expect(tailJson['OutTime'], '18:00');
+        expect(tailJson['Date'], '2026-11-08');
+      },
+    );
 
-    test('DailyAttendanceWorkerItem handles ISO datetime and converts date correctly', () {
-      final worker = DailyAttendanceWorkerItem.fromJson({
-        'DailyAttendID': '200',
-        'EmployeeID': '1704',
-        'EmployeeName': 'Dipankar Barman',
-        'LabourCode': '2704',
-        'InTime': '2026-11-01T08:30:00',
-        'OutTime': '01/11/2026 17:45:00',
-        'Date': '01/11/2026',
-      });
+    test(
+      'DailyAttendanceWorkerItem handles ISO datetime and converts date correctly',
+      () {
+        final worker = DailyAttendanceWorkerItem.fromJson({
+          'DailyAttendID': '200',
+          'EmployeeID': '1704',
+          'EmployeeName': 'Dipankar Barman',
+          'LabourCode': '2704',
+          'InTime': '2026-11-01T08:30:00',
+          'OutTime': '01/11/2026 17:45:00',
+          'Date': '01/11/2026',
+        });
 
-      expect(worker.inTime, '08:30');
-      expect(worker.inTimeMr, 'AM');
-      expect(worker.outTime, '05:45');
-      expect(worker.outTimeMr, 'PM');
+        expect(worker.inTime, '08:30');
+        expect(worker.inTimeMr, 'AM');
+        expect(worker.outTime, '05:45');
+        expect(worker.outTimeMr, 'PM');
 
-      expect(DailyAttendanceWorkerItem.formatDateToIso('01/11/2026'), '2026-11-01');
-      expect(DailyAttendanceWorkerItem.formatDateToIso('2026-11-01'), '2026-11-01');
-    });
+        expect(
+          DailyAttendanceWorkerItem.formatDateToIso('01/11/2026'),
+          '2026-11-01',
+        );
+        expect(
+          DailyAttendanceWorkerItem.formatDateToIso('2026-11-01'),
+          '2026-11-01',
+        );
+      },
+    );
   });
 
   group('DailyAttendancePage Widget Tests', () {
@@ -243,7 +261,9 @@ void main() {
       expect(find.text('Save Attendance'), findsOneWidget);
     });
 
-    testWidgets('Quick fill sets 8 AM - 6 PM on empty worker times', (tester) async {
+    testWidgets('Quick fill sets 8 AM - 6 PM on empty worker times', (
+      tester,
+    ) async {
       final mockService = MockDailyAttendanceService();
       final mockBranchService = MockBranchService();
 
@@ -269,7 +289,9 @@ void main() {
       expect(find.text('--:--'), findsNothing);
     });
 
-    testWidgets('Tapping Save triggers service saveDailyAttendance', (tester) async {
+    testWidgets('Tapping Save triggers service saveDailyAttendance', (
+      tester,
+    ) async {
       final mockService = MockDailyAttendanceService();
       final mockBranchService = MockBranchService();
 
@@ -291,33 +313,39 @@ void main() {
       expect(find.text('Daily Attendance saved successfully!'), findsOneWidget);
     });
 
-    testWidgets('Tapping Delete triggers service deleteDailyAttendance and shows success', (tester) async {
-      final mockService = MockDailyAttendanceService();
-      final mockBranchService = MockBranchService();
+    testWidgets(
+      'Tapping Delete triggers service deleteDailyAttendance and shows success',
+      (tester) async {
+        final mockService = MockDailyAttendanceService();
+        final mockBranchService = MockBranchService();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: DailyAttendancePage(
-            dailyAttendanceService: mockService,
-            branchService: mockBranchService,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DailyAttendancePage(
+              dailyAttendanceService: mockService,
+              branchService: mockBranchService,
+            ),
           ),
-        ),
-      );
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
 
-      // Tap Delete icon button
-      await tester.tap(find.byIcon(Icons.delete_outline_rounded));
-      await tester.pumpAndSettle();
+        // Tap Delete icon button
+        await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+        await tester.pumpAndSettle();
 
-      // Dialog shows with confirmation
-      expect(find.text('Delete Daily Attendance'), findsOneWidget);
-      await tester.tap(find.text('Delete'));
-      await tester.pumpAndSettle();
+        // Dialog shows with confirmation
+        expect(find.text('Delete Daily Attendance'), findsOneWidget);
+        await tester.tap(find.text('Delete'));
+        await tester.pumpAndSettle();
 
-      expect(mockService.deleteCalled, isTrue);
-      expect(find.text('Daily Attendance deleted successfully.'), findsOneWidget);
-    });
+        expect(mockService.deleteCalled, isTrue);
+        expect(
+          find.text('Daily Attendance deleted successfully.'),
+          findsOneWidget,
+        );
+      },
+    );
 
     testWidgets('Search query filters the worker list', (tester) async {
       final mockService = MockDailyAttendanceService();
@@ -344,38 +372,40 @@ void main() {
       expect(find.text('1 Workers'), findsOneWidget);
     });
 
-    testWidgets('Tapping Filter opens modal and shows Labour Group & Category', (tester) async {
-      final mockService = MockDailyAttendanceService();
-      final mockBranchService = MockBranchService();
+    testWidgets(
+      'Tapping Filter opens modal and shows Labour Group & Category',
+      (tester) async {
+        final mockService = MockDailyAttendanceService();
+        final mockBranchService = MockBranchService();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: DailyAttendancePage(
-            dailyAttendanceService: mockService,
-            branchService: mockBranchService,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DailyAttendancePage(
+              dailyAttendanceService: mockService,
+              branchService: mockBranchService,
+            ),
           ),
-        ),
-      );
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
 
-      // Tap Filter button
-      await tester.tap(find.text('Filter'));
-      await tester.pumpAndSettle();
+        // Tap Filter button
+        await tester.tap(find.text('Filter'));
+        await tester.pumpAndSettle();
 
-      // Filter bottom sheet opens
-      expect(find.text('Filter Workers'), findsOneWidget);
-      expect(find.text('LABOUR GROUP'), findsOneWidget);
-      expect(find.text('LABOUR CATEGORY'), findsOneWidget);
-      expect(find.text('Apply Filters'), findsOneWidget);
+        // Filter bottom sheet opens
+        expect(find.text('Filter Workers'), findsOneWidget);
+        expect(find.text('LABOUR GROUP'), findsOneWidget);
+        expect(find.text('LABOUR CATEGORY'), findsOneWidget);
+        expect(find.text('Apply Filters'), findsOneWidget);
 
-      // Tap Apply Filters
-      await tester.tap(find.text('Apply Filters'));
-      await tester.pumpAndSettle();
+        // Tap Apply Filters
+        await tester.tap(find.text('Apply Filters'));
+        await tester.pumpAndSettle();
 
-      // Sheet closes
-      expect(find.text('Filter Workers'), findsNothing);
-    });
+        // Sheet closes
+        expect(find.text('Filter Workers'), findsNothing);
+      },
+    );
   });
 }
-

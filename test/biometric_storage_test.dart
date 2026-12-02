@@ -43,5 +43,38 @@ void main() {
       expect(await LocalStorageService.getBiometricCredentials(), isNull);
     },
   );
+
+  test(
+    'Once-a-day biometric verification persists for same calendar day and resets on new day or sign-out',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+
+      final today = DateTime(2026, 11, 26, 9, 0);
+      final sameDayNight = DateTime(2026, 11, 26, 23, 30);
+      final nextDay = DateTime(2026, 11, 27, 0, 5);
+
+      expect(await LocalStorageService.isBiometricVerified(now: today), isFalse);
+
+      await LocalStorageService.setBiometricVerified(true, now: today);
+      expect(await LocalStorageService.isBiometricVerified(now: today), isTrue);
+      expect(
+        await LocalStorageService.isBiometricVerified(now: sameDayNight),
+        isTrue,
+      );
+      expect(
+        await LocalStorageService.isBiometricVerified(now: nextDay),
+        isFalse,
+      );
+
+      await LocalStorageService.clearUserSession();
+      expect(await LocalStorageService.isBiometricVerified(now: today), isFalse);
+
+      await LocalStorageService.setBiometricVerified(true, now: today);
+      expect(await LocalStorageService.isBiometricVerified(now: today), isTrue);
+      await LocalStorageService.clearBiometricCredentials();
+      expect(await LocalStorageService.isBiometricVerified(now: today), isFalse);
+    },
+  );
 }
 

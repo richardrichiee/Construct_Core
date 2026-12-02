@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/network/server_health_service.dart';
 import '../../../../core/storage/local_storage_service.dart';
 import '../../../attendance/data/services/attendance_service.dart';
 import '../../../attendance/data/models/attendance_log_model.dart';
@@ -47,6 +48,8 @@ class _DashboardPageState extends State<DashboardPage> {
   final _menuService = MenuService();
   final _userRightsService = UserRightsService();
 
+  bool _isInitialLoading = true;
+  String? _initialLoadError;
   bool _isCheckedIn = false;
   bool _isLocationChecking = false;
   bool _isMenuLoading = true;
@@ -145,7 +148,9 @@ class _DashboardPageState extends State<DashboardPage> {
     int? resolvedBranchId = _selectedBranch?.id ?? savedBranchId;
     if (resolvedBranchId == null || resolvedBranchId <= 0) {
       try {
-        prefetchedBranches = await _branchService.fetchBranches();
+        prefetchedBranches = await _branchService.fetchBranches(
+          allowCacheFallback: false,
+        );
         if (prefetchedBranches.isNotEmpty) {
           resolvedBranchId = prefetchedBranches.first.id;
           await LocalStorageService.saveSelectedBranchId(resolvedBranchId);
@@ -180,36 +185,80 @@ class _DashboardPageState extends State<DashboardPage> {
       fallback: 5121,
     );
 
-    // 2. Fetch all dashboard data concurrently in parallel using Future.wait
+    // 2. Fetch all dashboard data concurrently in parallel; isolate failures per call
+    Future<T> safeFetch<T>(Future<T> future, T fallback) async {
+      try {
+        return await future.timeout(
+          const Duration(seconds: 10),
+          onTimeout: () => fallback,
+        );
+      } catch (_) {
+        return fallback;
+      }
+    }
+
     try {
       final results = await Future.wait([
-        _employeeService.fetchEmployeeDashboard(date: formattedDate),
-        _notificationService.fetchNotificationCount(),
-        leaveService.fetchDashboardLeaves(date: formattedDate),
+        safeFetch<EmployeeDetailsModel?>(
+          _employeeService.fetchEmployeeDashboard(date: formattedDate),
+          null,
+        ),
+        safeFetch<int>(_notificationService.fetchNotificationCount(), 0),
+        safeFetch<List<dynamic>>(
+          leaveService.fetchDashboardLeaves(date: formattedDate),
+          <dynamic>[],
+        ),
         prefetchedBranches != null
             ? Future.value(prefetchedBranches)
-            : _branchService.fetchBranches(),
-        _financialYears.isEmpty
-            ? _financialYearService.fetchFinancialYears()
-            : Future.value(_financialYears),
-        _attendanceService.fetchMonthlyAttendanceLogs(date: formattedDate),
-        _attendanceService.fetchLastAttendance(
-          branchId: punchBranchId,
-          employeeId: empId,
+            : safeFetch<List<BranchModel>>(
+                _branchService.fetchBranches(allowCacheFallback: false),
+                <BranchModel>[],
+              ),
+        safeFetch<List<FinancialYearModel>>(
+          _financialYears.isEmpty
+              ? _financialYearService.fetchFinancialYears()
+              : Future.value(_financialYears),
+          _financialYears,
         ),
-        _attendanceService.fetchHistoryAttendance(
-          branchId: punchBranchId,
-          employeeId: empId,
+        safeFetch<List<AttendanceLogModel>>(
+          _attendanceService.fetchMonthlyAttendanceLogs(date: formattedDate),
+          <AttendanceLogModel>[],
         ),
-        _menuService.fetchMenus(),
-        leaveService.fetchLeaveApplications(),
-        _userRightsService.fetchUserRights(
-          menuCode: leaveMenuCode,
-          branchId: effectiveHomeBranchId,
+        safeFetch<LastAttendanceModel?>(
+          _attendanceService.fetchLastAttendance(
+            branchId: punchBranchId,
+            employeeId: empId,
+          ),
+          null,
         ),
-        _userRightsService.fetchUserRights(
-          menuCode: claimMenuCode,
-          branchId: effectiveHomeBranchId,
+        safeFetch<List<LastAttendanceModel>>(
+          _attendanceService.fetchHistoryAttendance(
+            branchId: punchBranchId,
+            employeeId: empId,
+          ),
+          <LastAttendanceModel>[],
+        ),
+        safeFetch<List<MenuItemModel>>(
+          _menuService.fetchMenus(),
+          _menuItems,
+        ),
+        safeFetch<List<LeaveApplicationModel>>(
+          leaveService.fetchLeaveApplications(),
+          <LeaveApplicationModel>[],
+        ),
+        safeFetch<UserRightsModel>(
+          _userRightsService.fetchUserRights(
+            menuCode: leaveMenuCode,
+            branchId: effectiveHomeBranchId,
+          ),
+          UserRightsModel.noAccess(),
+        ),
+        safeFetch<UserRightsModel>(
+          _userRightsService.fetchUserRights(
+            menuCode: claimMenuCode,
+            branchId: effectiveHomeBranchId,
+          ),
+          UserRightsModel.noAccess(),
         ),
       ]);
 
@@ -241,6 +290,30 @@ class _DashboardPageState extends State<DashboardPage> {
               ? results[11] as UserRightsModel
               : UserRightsModel.noAccess();
 
+      // If no core live server data arrived, verify whether server/internet is unreachable
+      if (employeeDetails == null && branches.isEmpty) {
+        final health = await ServerHealthService.checkServerReachable();
+        if (!mounted) return;
+        if (!health.isReachable) {
+          if (_isInitialLoading) {
+            setState(() {
+              _initialLoadError = health.message;
+              _isInitialLoading = false;
+              _isMenuLoading = false;
+            });
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(health.message),
+                backgroundColor: AppColors.error,
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+          return;
+        }
+      }
+
       // If menus were empty before fetch (e.g. fresh login) and the server
       // returned different menu codes for Leave or Claims, re-check rights.
       final resolvedLeaveMenuCode = await LocalStorageService.getMenuCodeForModule(
@@ -252,15 +325,21 @@ class _DashboardPageState extends State<DashboardPage> {
         fallback: claimMenuCode,
       );
       if (resolvedLeaveMenuCode != leaveMenuCode) {
-        leaveRights = await _userRightsService.fetchUserRights(
-          menuCode: resolvedLeaveMenuCode,
-          branchId: effectiveHomeBranchId,
+        leaveRights = await safeFetch<UserRightsModel>(
+          _userRightsService.fetchUserRights(
+            menuCode: resolvedLeaveMenuCode,
+            branchId: effectiveHomeBranchId,
+          ),
+          leaveRights,
         );
       }
       if (resolvedClaimMenuCode != claimMenuCode) {
-        claimsRights = await _userRightsService.fetchUserRights(
-          menuCode: resolvedClaimMenuCode,
-          branchId: effectiveHomeBranchId,
+        claimsRights = await safeFetch<UserRightsModel>(
+          _userRightsService.fetchUserRights(
+            menuCode: resolvedClaimMenuCode,
+            branchId: effectiveHomeBranchId,
+          ),
+          claimsRights,
         );
       }
 
@@ -448,7 +527,9 @@ class _DashboardPageState extends State<DashboardPage> {
             ? _userName[0].toUpperCase()
             : 'U';
 
-        _branches = branches;
+        if (branches.isNotEmpty) {
+          _branches = branches;
+        }
         _selectedBranch = finalSelectedBranch;
 
         _financialYears = financialYears;
@@ -565,10 +646,19 @@ class _DashboardPageState extends State<DashboardPage> {
 
         // Apply first check-in and last check-out from today's history
         _applyAttendanceFromHistory(historyAttendance, lastAttendance);
+        _initialLoadError = null;
+        _isInitialLoading = false;
       });
     } catch (_) {
       if (mounted) {
         setState(() {
+          _isMenuLoading = false;
+        });
+      }
+    } finally {
+      if (mounted && _isInitialLoading) {
+        setState(() {
+          _isInitialLoading = false;
           _isMenuLoading = false;
         });
       }
@@ -583,18 +673,24 @@ class _DashboardPageState extends State<DashboardPage> {
       final inPunches = history.where((p) => p.timeFlag == 0).toList();
       final outPunches = history.where((p) => p.timeFlag == 1).toList();
 
-      // Current checked-in status is determined by the most recent punch overall
-      final sortedAll = List<LastAttendanceModel>.from(history)
-        ..sort((a, b) {
-          final timeA = _parseTimeToSeconds(a.inOutTime);
-          final timeB = _parseTimeToSeconds(b.inOutTime);
-          if (timeB != timeA) {
-            return timeB.compareTo(timeA);
-          }
-          return b.timeFlag.compareTo(a.timeFlag); // Tie-breaker: flag 1 (OUT) > flag 0 (IN)
-        });
-      final latestPunch = sortedAll.first;
-      _isCheckedIn = latestPunch.isCheckedIn;
+      // Current checked-in status:
+      // 1. If server returned lastAttendance directly from database, trust it first
+      if (lastAttendance != null && lastAttendance.inOutTime.isNotEmpty) {
+        _isCheckedIn = lastAttendance.isCheckedIn;
+      } else {
+        // 2. Otherwise determine from history with same-minute tie breaker (flag 1 > flag 0)
+        final sortedAll = List<LastAttendanceModel>.from(history)
+          ..sort((a, b) {
+            final timeA = _parseTimeToSeconds(a.inOutTime);
+            final timeB = _parseTimeToSeconds(b.inOutTime);
+            if (timeB != timeA) {
+              return timeB.compareTo(timeA);
+            }
+            return b.timeFlag.compareTo(a.timeFlag);
+          });
+        final latestPunch = sortedAll.first;
+        _isCheckedIn = latestPunch.isCheckedIn;
+      }
 
       // First check-in = earliest in-punch of today
       if (inPunches.isNotEmpty) {
@@ -645,9 +741,6 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Future<void> _showTodayPunchHistory() async {
-    final currentBranch = _selectedBranch;
-    if (currentBranch == null) return;
-
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -656,20 +749,17 @@ class _DashboardPageState extends State<DashboardPage> {
         return FutureBuilder<List<LastAttendanceModel>>(
           future: () async {
             final user = await LocalStorageService.getUser();
-            final punchAnywhereFlag =
-                await LocalStorageService.getOnlinePunchAnywhere();
-            final canPunchAnywhere =
-                (user?.canPunchAnywhere ?? false) || punchAnywhereFlag == 1;
             final effectiveHomeBranchId =
                 await LocalStorageService.getEffectiveUserBranchId();
-            final targetBranchId =
-                (!canPunchAnywhere && effectiveHomeBranchId > 0)
+            final punchBranchId = (user != null && user.branchId > 0)
+                ? user.branchId
+                : (effectiveHomeBranchId > 0
                     ? effectiveHomeBranchId
-                    : currentBranch.id;
+                    : (_selectedBranch?.id ?? 1));
 
             final serverHistory = await _attendanceService
                 .fetchHistoryAttendance(
-                  branchId: targetBranchId,
+                  branchId: punchBranchId,
                   employeeId: user?.employeeId,
                 );
 
@@ -813,104 +903,115 @@ class _DashboardPageState extends State<DashboardPage> {
 
     try {
       // Refresh branch data from local storage to ensure fresh coordinates
-    final user = await LocalStorageService.getUser();
-    if ((user?.employeeId ?? 0) <= 0) {
-      _showLocationDialog(
-        title: 'Employee Profile Not Linked',
-        message:
-            'Your account does not have an Employee ID linked for mobile attendance.',
-        icon: Icons.badge_outlined,
-        iconColor: Colors.orange,
-      );
-      return;
-    }
-    final punchAnywhereFlag =
-        await LocalStorageService.getOnlinePunchAnywhere();
-    final canPunchAnywhere =
-        (user?.canPunchAnywhere ?? false) || punchAnywhereFlag == 1;
-
-    debugPrint(
-      '[CheckIn] OnlinePunchAnywhere: $punchAnywhereFlag, canPunchAnywhere: $canPunchAnywhere',
-    );
-
-    final effectiveHomeBranchId =
-        await LocalStorageService.getEffectiveUserBranchId();
-    final effectiveHomeBranchName =
-        await LocalStorageService.getEffectiveUserBranchName();
-
-    final savedBranchId =
-        await LocalStorageService.getSelectedBranchId() ??
-        _selectedBranch?.value ??
-        1;
-    final cachedBranches = await LocalStorageService.getBranches();
-    BranchModel? branch;
-    if (!canPunchAnywhere && effectiveHomeBranchId > 0) {
-      try {
-        branch = cachedBranches.firstWhere(
-          (b) => b.value == effectiveHomeBranchId,
-        );
-      } catch (_) {
-        branch = BranchModel(
-          value: effectiveHomeBranchId,
-          name: effectiveHomeBranchName.isNotEmpty
-              ? effectiveHomeBranchName
-              : 'Home Branch',
-        );
-      }
-      debugPrint(
-        '[CheckIn] Locked to Dedicated Home Branch: ${branch.name} (ID: ${branch.id})',
-      );
-    } else {
-      try {
-        branch = cachedBranches.firstWhere((b) => b.value == savedBranchId);
-      } catch (_) {
-        branch = _selectedBranch;
-      }
-
-      branch ??= (cachedBranches.isNotEmpty
-          ? cachedBranches.first
-          : _selectedBranch);
-
-      if (branch != null) {
-        _selectedBranch = branch;
-      }
-    }
-
-    debugPrint('[CheckIn] Saved Branch ID: $savedBranchId');
-    debugPrint(
-      '[CheckIn] Selected Branch: ${branch?.name} (ID: ${branch?.id}, Value: ${branch?.value})',
-    );
-    debugPrint(
-      '[CheckIn] Branch Coords: Lat: ${branch?.latitude}, Lng: ${branch?.longitude}, Radius: ${branch?.radius}m',
-    );
-
-    if (!canPunchAnywhere) {
-      if (branch == null ||
-          branch.latitude == null ||
-          branch.longitude == null ||
-          branch.latitude == 0.0 ||
-          branch.longitude == 0.0 ||
-          branch.radius == null) {
-        debugPrint('❌ [CheckIn Error] Branch location is NOT configured!');
+      final user = await LocalStorageService.getUser();
+      if (user == null || user.employeeId <= 0) {
+        if (!mounted) return;
         _showLocationDialog(
-          title: 'Location Not Configured',
-          message: 'Branch location coordinates are not configured.',
-          icon: Icons.location_off_rounded,
-          iconColor: AppColors.error,
-          actionLabel: 'Configure Location',
-          onAction: () => BranchLocationSheet.show(context),
+          title: 'Employee Profile Not Linked',
+          message:
+              'Your account does not have an Employee ID linked for mobile attendance.',
+          icon: Icons.badge_outlined,
+          iconColor: Colors.orange,
         );
         return;
       }
-    } else {
-      branch ??= BranchModel(
-        value: savedBranchId > 0 ? savedBranchId : 1,
-        name: 'Online Branch',
-        latitude: 0.0,
-        longitude: 0.0,
-        radius: 0.0,
+      final punchAnywhereFlag =
+          await LocalStorageService.getOnlinePunchAnywhere();
+      final canPunchAnywhere =
+          (user.canPunchAnywhere) || punchAnywhereFlag == 1;
+
+      debugPrint(
+        '[CheckIn] OnlinePunchAnywhere: $punchAnywhereFlag, canPunchAnywhere: $canPunchAnywhere',
       );
-    }
+
+      final effectiveHomeBranchId =
+          await LocalStorageService.getEffectiveUserBranchId();
+
+      final savedBranchId =
+          await LocalStorageService.getSelectedBranchId() ??
+          _selectedBranch?.value ??
+          1;
+
+      // Always fetch latest branch configuration live from server (no cache fallback)
+      final liveBranches = await _branchService.fetchBranches(
+        allowCacheFallback: false,
+      );
+      if (mounted && liveBranches.isNotEmpty) {
+        _branches = liveBranches;
+      }
+
+      if (!canPunchAnywhere && liveBranches.isEmpty) {
+        debugPrint('❌ [CheckIn Error] Could not fetch live branch configuration.');
+        if (!mounted) return;
+        _showLocationDialog(
+          title: 'Unable to Verify Branch',
+          message:
+              'Could not fetch the latest branch location settings from the server. Please check your internet connection and try again.',
+          icon: Icons.cloud_off_rounded,
+          iconColor: Colors.orange,
+        );
+        return;
+      }
+
+      final homeBranchId = (user.branchId > 0)
+          ? user.branchId
+          : effectiveHomeBranchId;
+      final punchBranchId = canPunchAnywhere
+          ? (savedBranchId > 0 ? savedBranchId : homeBranchId)
+          : homeBranchId;
+
+      BranchModel? branch;
+      if (liveBranches.isNotEmpty) {
+        try {
+          branch = liveBranches.firstWhere((b) => b.value == punchBranchId);
+        } catch (_) {
+          try {
+            branch = liveBranches.firstWhere((b) => b.value == homeBranchId);
+          } catch (_) {
+            branch = canPunchAnywhere ? _selectedBranch : null;
+          }
+        }
+      } else if (canPunchAnywhere) {
+        branch = _selectedBranch;
+      }
+
+      debugPrint('[CheckIn] Saved Branch ID: $savedBranchId');
+      debugPrint(
+        '[CheckIn] Selected Branch: ${branch?.name} (ID: ${branch?.id}, Value: ${branch?.value})',
+      );
+      debugPrint(
+        '[CheckIn] Branch Coords: Lat: ${branch?.latitude}, Lng: ${branch?.longitude}, Radius: ${branch?.radius}m',
+      );
+
+      if (!canPunchAnywhere) {
+        if (branch == null ||
+            branch.latitude == null ||
+            branch.longitude == null ||
+            branch.latitude == 0.0 ||
+            branch.longitude == 0.0 ||
+            branch.radius == null ||
+            branch.radius! <= 0) {
+          debugPrint('❌ [CheckIn Error] Branch location is NOT configured!');
+          if (!mounted) return;
+          _showLocationDialog(
+            title: 'Location Not Configured',
+            message: 'Branch location coordinates are not configured.',
+            icon: Icons.location_off_rounded,
+            iconColor: AppColors.error,
+            actionLabel: 'Configure Location',
+            onAction: () => BranchLocationSheet.show(context),
+          );
+          return;
+        }
+      } else {
+        branch ??= BranchModel(
+          value: savedBranchId > 0 ? savedBranchId : 1,
+          name: 'Online Branch',
+          latitude: 0.0,
+          longitude: 0.0,
+          radius: 0.0,
+        );
+      }
 
     Position? position;
 
@@ -964,77 +1065,48 @@ class _DashboardPageState extends State<DashboardPage> {
                 'Location permissions are permanently denied. Please enable them in your device settings to check in or out.',
             icon: Icons.settings_rounded,
             iconColor: AppColors.error,
+            actionLabel: 'Open Settings',
+            onAction: () => Geolocator.openAppSettings(),
           );
           return;
         }
 
-        debugPrint('[CheckIn] Acquiring GPS location...');
         try {
-          // 1. Allow GPS up to 8s to lock onto satellites during cold app starts
-          position = await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.medium,
-              timeLimit: Duration(seconds: 8),
-            ),
-          );
-        } catch (gpsErr) {
-          debugPrint(
-            '[CheckIn] Primary GPS lock timed out/failed ($gpsErr). Checking lastKnownPosition...',
-          );
-          // 2. Only use lastKnownPosition if fresh (< 120s old). Never trust stale locations!
-          final lastKnown = await Geolocator.getLastKnownPosition();
-          if (lastKnown != null) {
-            final age = DateTime.now()
-                .difference(lastKnown.timestamp)
-                .inSeconds
-                .abs();
-            if (age < 120) {
-              position = lastKnown;
-              debugPrint(
-                '[CheckIn] Using fresh lastKnownPosition (age: ${age}s)',
-              );
-            }
+          final accuracyStatus = await Geolocator.getLocationAccuracy();
+          debugPrint('[CheckIn] OS LocationAccuracyStatus: $accuracyStatus');
+          if (accuracyStatus == LocationAccuracyStatus.reduced) {
+            if (!mounted) return;
+            _showLocationDialog(
+              title: 'Precise Location Required',
+              message:
+                  'Approximate location is currently enabled. Please turn on Precise Location for ${AppConstants.appName} in device settings to check in or out.',
+              icon: Icons.gps_off_rounded,
+              iconColor: Colors.orange,
+              actionLabel: 'Open Settings',
+              onAction: () => Geolocator.openAppSettings(),
+            );
+            return;
           }
-
-          // 3. If stale or null, retry with low/balanced accuracy for 5 seconds
-          if (position == null) {
-            try {
-              debugPrint('[CheckIn] Retrying with low accuracy for 5s...');
-              position = await Geolocator.getCurrentPosition(
-                locationSettings: const LocationSettings(
-                  accuracy: LocationAccuracy.low,
-                  timeLimit: Duration(seconds: 5),
-                ),
-              );
-            } catch (_) {}
-          }
-
-          // 4. Last resort fallback
-          position ??= lastKnown;
+        } catch (e) {
+          debugPrint('[CheckIn] getLocationAccuracy check skipped: $e');
         }
+
+        debugPrint('[CheckIn] Acquiring high-precision GPS location...');
+        position = await _acquireGeofencePosition(branch);
 
         if (position == null) {
           debugPrint('❌ [CheckIn Error] Unable to acquire device GPS position');
           throw TimeoutException(
-            'Unable to acquire current location. Please ensure GPS is enabled and try again.',
+            'Unable to acquire an accurate GPS location. Please ensure GPS is enabled and try again.',
           );
         }
 
         debugPrint(
           '📍 [CheckIn] Device GPS: Lat: ${position.latitude}, Lng: ${position.longitude}, Accuracy: ${position.accuracy}m',
         );
-        final distance = Geolocator.distanceBetween(
-          position.latitude,
-          position.longitude,
-          branch.latitude!,
-          branch.longitude!,
-        );
-
-        // Account for realistic mobile device indoor GPS accuracy margin (up to 30m)
-        final tolerance = position.accuracy.clamp(0.0, 30.0);
-        final effectiveDistance = (distance - tolerance) > 0
-            ? (distance - tolerance)
-            : 0.0;
+        final distance = _branchDistanceMeters(position, branch);
+        final tolerance = _branchAccuracyTolerance(position);
+        final effectiveDistance = _effectiveBranchDistance(position, branch);
 
         debugPrint(
           '[CheckIn] Distance to branch: ${distance.toStringAsFixed(2)}m',
@@ -1047,13 +1119,29 @@ class _DashboardPageState extends State<DashboardPage> {
         );
 
         if (effectiveDistance > branch.radius!) {
+          if (position.accuracy > 100.0) {
+            debugPrint(
+              '⚠️ [CheckIn Warning] Weak GPS signal (±${position.accuracy.toStringAsFixed(0)}m) while distance=${distance.toStringAsFixed(0)}m',
+            );
+            if (!mounted) return;
+            _showLocationDialog(
+              title: 'Weak GPS Signal',
+              message:
+                  'Your current GPS accuracy is low, which can cause location verification issues indoors. Please move closer to a window or open area and try again.',
+              icon: Icons.gps_not_fixed_rounded,
+              iconColor: Colors.orange,
+            );
+            return;
+          }
+
           debugPrint(
-            '❌ [CheckIn Error] Outside branch area! (${distance.toStringAsFixed(0)}m away, radius: ${branch.radius}m)',
+            '❌ [CheckIn Error] Outside branch area! (${distance.toStringAsFixed(1)}m away, effective=${effectiveDistance.toStringAsFixed(1)}m, radius: ${branch.radius}m)',
           );
           if (!mounted) return;
           _showLocationDialog(
             title: 'Outside Branch Area',
-            message: 'You are outside the branch area.',
+            message:
+                'You are currently outside the designated area for ${branch.name}. Please move within the branch premises and try again.',
             icon: Icons.wrong_location_rounded,
             iconColor: AppColors.error,
           );
@@ -1079,13 +1167,11 @@ class _DashboardPageState extends State<DashboardPage> {
               try {
                 position = await Geolocator.getCurrentPosition(
                   locationSettings: const LocationSettings(
-                    accuracy: LocationAccuracy.medium,
-                    timeLimit: Duration(seconds: 5),
+                    accuracy: LocationAccuracy.high,
+                    timeLimit: Duration(seconds: 8),
                   ),
                 );
-              } catch (_) {
-                position = await Geolocator.getLastKnownPosition();
-              }
+              } catch (_) {}
             }
           }
           if (position != null) {
@@ -1103,6 +1189,30 @@ class _DashboardPageState extends State<DashboardPage> {
       }
 
       if (!mounted) return;
+      final empId = user.employeeId;
+      final branchId = branch.id;
+
+      // Refresh live check-in/out status from server right before punching
+      try {
+        final punchStatusResults = await Future.wait([
+          _attendanceService.fetchLastAttendance(
+            branchId: branchId,
+            employeeId: empId,
+          ),
+          _attendanceService.fetchHistoryAttendance(
+            branchId: branchId,
+            employeeId: empId,
+          ),
+        ]);
+        final freshLast = punchStatusResults[0] as LastAttendanceModel?;
+        final freshHistory = punchStatusResults[1] as List<LastAttendanceModel>;
+        if (!mounted) return;
+        if (freshHistory.isNotEmpty ||
+            (freshLast != null && freshLast.inOutTime.isNotEmpty)) {
+          _applyAttendanceFromHistory(freshHistory, freshLast);
+        }
+      } catch (_) {}
+
       final now = DateTime.now();
       final timeStr =
           "${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}";
@@ -1112,10 +1222,7 @@ class _DashboardPageState extends State<DashboardPage> {
         timeFlag: newFlag,
       ).formattedTime;
       final dateFormatted = DateFormat('dd/MM/yyyy').format(now);
-      final empId = user!.employeeId;
       final accessPoint = await LocalStorageService.getAccessPoint() ?? '';
-      final branchId = branch.id;
-      final branchName = branch.name;
 
       debugPrint('[CheckIn] Access Point: $accessPoint');
       debugPrint(
@@ -1211,13 +1318,9 @@ class _DashboardPageState extends State<DashboardPage> {
         }
       });
 
-      final successText = canPunchAnywhere
-          ? (_isCheckedIn
-                ? 'Checked in successfully (Online)!'
-                : 'Checked out successfully (Online)!')
-          : (_isCheckedIn
-                ? 'Checked in successfully at $branchName!'
-                : 'Checked out successfully at $branchName!');
+      final successText = _isCheckedIn
+          ? 'Checked in successfully!'
+          : 'Checked out successfully!';
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1258,6 +1361,128 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  static const double _maxGpsToleranceMeters = 5.0;
+
+  double _branchDistanceMeters(Position pos, BranchModel branch) {
+    return Geolocator.distanceBetween(
+      pos.latitude,
+      pos.longitude,
+      branch.latitude!,
+      branch.longitude!,
+    );
+  }
+
+  double _branchAccuracyTolerance(Position pos) {
+    return pos.accuracy.clamp(0.0, _maxGpsToleranceMeters);
+  }
+
+  double _effectiveBranchDistance(Position pos, BranchModel branch) {
+    final distance = _branchDistanceMeters(pos, branch);
+    final tolerance = _branchAccuracyTolerance(pos);
+    return (distance - tolerance) > 0 ? (distance - tolerance) : 0.0;
+  }
+
+  bool _isBetterFix(Position candidate, Position current, BranchModel branch) {
+    final radius = branch.radius!;
+    final candPasses =
+        _effectiveBranchDistance(candidate, branch) <= radius &&
+        candidate.accuracy <= 65.0;
+    final currPasses =
+        _effectiveBranchDistance(current, branch) <= radius &&
+        current.accuracy <= 65.0;
+    if (candPasses != currPasses) return candPasses;
+    if (candidate.accuracy > 0 && candidate.accuracy < current.accuracy) {
+      return true;
+    }
+    return false;
+  }
+
+  bool _isFreshFix(Position pos) {
+    final ageSeconds = DateTime.now().difference(pos.timestamp).inSeconds.abs();
+    return ageSeconds <= 15;
+  }
+
+  Future<Position?> _acquireGeofencePosition(BranchModel branch) async {
+    Position? initial;
+
+    try {
+      final candidate = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+      if (_isFreshFix(candidate)) {
+        initial = candidate;
+      } else {
+        debugPrint(
+          '[CheckIn] Initial fix differs from device clock (${DateTime.now().difference(candidate.timestamp).inSeconds.abs()}s); verifying via live stream...',
+        );
+      }
+    } catch (gpsErr) {
+      debugPrint('[CheckIn] Best GPS attempt failed/timed out: $gpsErr');
+    }
+
+    final radius = branch.radius!;
+    if (initial != null &&
+        _effectiveBranchDistance(initial, branch) <= radius &&
+        initial.accuracy <= 65.0) {
+      return initial;
+    }
+
+    // If no confirmed fresh position yet, or outside radius with rough GPS accuracy, listen on live stream
+    final needsRefinement =
+        initial == null ||
+        (_effectiveBranchDistance(initial, branch) > radius &&
+            initial.accuracy > 25.0);
+    if (!needsRefinement) {
+      return initial;
+    }
+
+    debugPrint(
+      '[CheckIn] Acquiring/refining live GPS via stream (initial acc: ${initial?.accuracy}m)...',
+    );
+    final completer = Completer<Position?>();
+    Position? best = initial;
+    StreamSubscription<Position>? sub;
+    Timer? timer;
+
+    void finish() {
+      timer?.cancel();
+      sub?.cancel();
+      if (!completer.isCompleted) {
+        completer.complete(best);
+      }
+    }
+
+    timer = Timer(const Duration(seconds: 7), finish);
+    try {
+      sub = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          distanceFilter: 0,
+        ),
+      ).listen(
+        (pos) {
+          if (best == null || _isBetterFix(pos, best!, branch)) {
+            best = pos;
+          }
+          if (_effectiveBranchDistance(pos, branch) <= radius &&
+              pos.accuracy <= 65.0) {
+            finish();
+          }
+        },
+        onError: (_) => finish(),
+        onDone: finish,
+        cancelOnError: true,
+      );
+    } catch (_) {
+      finish();
+    }
+
+    return completer.future;
+  }
+
   void _showLocationDialog({
     required String title,
     required String message,
@@ -1292,7 +1517,7 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ],
         ),
-        content: Text(
+        content: SelectableText(
           message,
           style: const TextStyle(fontSize: 14, height: 1.4),
         ),
@@ -1958,7 +2183,90 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
         ),
       ),
-      body: RefreshIndicator(
+      body: _isInitialLoading
+          ? const Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(color: AppColors.primary),
+                  SizedBox(height: 14),
+                  Text(
+                    'Loading dashboard...',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : _initialLoadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.cloud_off_rounded,
+                        size: 42,
+                        color: AppColors.error,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Unable to Connect',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _initialLoadError!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.45,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          _isInitialLoading = true;
+                          _initialLoadError = null;
+                        });
+                        _loadInitialData();
+                      },
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('Retry'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : RefreshIndicator(
         onRefresh: _loadInitialData,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

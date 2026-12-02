@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../network/app_urls.dart';
 import '../../features/auth/data/models/user_model.dart';
 import '../../features/dashboard/data/models/branch_model.dart';
 import '../../features/dashboard/data/models/menu_item_model.dart';
@@ -31,6 +32,60 @@ class LocalStorageService {
   static Future<void> init() async {
     try {
       _prefs = await SharedPreferences.getInstance();
+      final savedBaseUrl = _prefs?.getString(keyBaseUrl) ??
+          await _storage.read(key: keyBaseUrl);
+      if (savedBaseUrl != null && savedBaseUrl.trim().isNotEmpty) {
+        AppUrls.setBaseUrl(savedBaseUrl);
+      } else {
+        AppUrls.resetBaseUrl();
+      }
+    } catch (_) {}
+  }
+
+  static const String keyBaseUrl = 'key_base_url';
+
+  static Future<void> saveBaseUrl(String? baseUrl) async {
+    final trimmed = baseUrl?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      await clearBaseUrl();
+      return;
+    }
+    final normalized = AppUrls.normalizeBaseUrl(trimmed);
+    AppUrls.setBaseUrl(normalized);
+    try {
+      final prefs = await _getPrefs();
+      await prefs.setString(keyBaseUrl, normalized);
+      await _storage.write(key: keyBaseUrl, value: normalized);
+    } catch (_) {}
+  }
+
+  static Future<String?> getBaseUrl() async {
+    try {
+      final prefs = await _getPrefs();
+      final val = prefs.getString(keyBaseUrl);
+      if (val != null && val.trim().isNotEmpty) {
+        final normalized = AppUrls.normalizeBaseUrl(val);
+        AppUrls.setBaseUrl(normalized);
+        return normalized;
+      }
+      final secureVal = await _storage.read(key: keyBaseUrl);
+      if (secureVal != null && secureVal.trim().isNotEmpty) {
+        final normalized = AppUrls.normalizeBaseUrl(secureVal);
+        AppUrls.setBaseUrl(normalized);
+        return normalized;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> clearBaseUrl() async {
+    AppUrls.resetBaseUrl();
+    try {
+      final prefs = await _getPrefs();
+      await prefs.remove(keyBaseUrl);
+      await _storage.delete(key: keyBaseUrl);
     } catch (_) {}
   }
 
@@ -229,6 +284,7 @@ class LocalStorageService {
       await prefs.remove(keyUserDefaultBranchName);
       await prefs.remove(keyCachedMenus);
       await prefs.remove(keyBiometricVerified);
+      await prefs.remove(keyBiometricVerifiedDate);
       await prefs.remove(keyLastLoginTimestamp);
       await prefs.remove(keyBranchStartTime);
       await prefs.remove(keyBranchEndTime);
@@ -622,6 +678,7 @@ class LocalStorageService {
   static const String keyBiometricLoginId = 'key_biometric_login_id';
   static const String keyBiometricPassword = 'key_biometric_password';
   static const String keyBiometricVerified = 'key_biometric_verified';
+  static const String keyBiometricVerifiedDate = 'key_biometric_verified_date';
   static const String keySessionPassword = 'key_session_password';
   static const String keyPendingLeaveCancellationKeys =
       'key_pending_leave_cancellation_keys';
@@ -711,17 +768,36 @@ class LocalStorageService {
     } catch (_) {}
   }
 
-  static Future<void> setBiometricVerified(bool verified) async {
+  static String _todayDateString([DateTime? now]) {
+    final dt = (now ?? DateTime.now()).toLocal();
+    final month = dt.month.toString().padLeft(2, '0');
+    final day = dt.day.toString().padLeft(2, '0');
+    return '${dt.year}-$month-$day';
+  }
+
+  static Future<void> setBiometricVerified(
+    bool verified, {
+    DateTime? now,
+  }) async {
     try {
       final prefs = await _getPrefs();
       await prefs.setBool(keyBiometricVerified, verified);
+      if (verified) {
+        await prefs.setString(keyBiometricVerifiedDate, _todayDateString(now));
+      } else {
+        await prefs.remove(keyBiometricVerifiedDate);
+      }
     } catch (_) {}
   }
 
-  static Future<bool> isBiometricVerified() async {
+  static Future<bool> isBiometricVerified({DateTime? now}) async {
     try {
       final prefs = await _getPrefs();
-      return prefs.getBool(keyBiometricVerified) ?? false;
+      final verified = prefs.getBool(keyBiometricVerified) ?? false;
+      if (!verified) return false;
+      final verifiedDate = prefs.getString(keyBiometricVerifiedDate);
+      if (verifiedDate == null || verifiedDate.isEmpty) return false;
+      return verifiedDate == _todayDateString(now);
     } catch (_) {
       return false;
     }
@@ -796,9 +872,11 @@ class LocalStorageService {
 
   static Future<void> clearBiometricCredentials() async {
     await setBiometricEnabled(false);
+    await setBiometricVerified(false);
   }
 
   static Future<void> clearAll() async {
+    AppUrls.resetBaseUrl();
     try {
       final prefs = await _getPrefs();
       await prefs.clear();

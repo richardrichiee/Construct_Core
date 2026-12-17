@@ -1,7 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/storage/local_storage_service.dart';
 import '../../data/models/user_model.dart';
@@ -37,12 +37,12 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _isPasswordVisible = false;
   bool _isLoading = false;
-  bool _rememberMe = true;
   bool _canUseBiometricLogin = false;
   bool _isBiometricOnlyMode = false;
   bool _allowPasswordFallback = false;
   bool _serverAuthRejectedCreds = false;
   bool _autoPromptTriggered = false;
+  bool _canResetAccessPoint = false;
   String? _biometricLoginId;
   String? _errorMessage;
   String? _companyImageUrl;
@@ -67,21 +67,6 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _loadInitialData() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final savedUser = prefs.getString('saved_login_username') ?? '';
-      final savedRemember = prefs.getBool('saved_remember_me') ?? true;
-
-      if (savedUser.isNotEmpty && mounted) {
-        _usernameController.text = savedUser;
-      }
-      if (mounted) {
-        setState(() {
-          _rememberMe = savedRemember;
-        });
-      }
-    } catch (_) {}
-
     await Future.wait([_loadAccessPoint(), _loadBiometricAvailability()]);
   }
 
@@ -141,6 +126,7 @@ class _LoginPageState extends State<LoginPage> {
       setState(() {
         _errorMessage =
             'Please enter both your work email/username and password';
+        _canResetAccessPoint = false;
       });
       return;
     }
@@ -148,18 +134,8 @@ class _LoginPageState extends State<LoginPage> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _canResetAccessPoint = false;
     });
-
-    // Save or clear remember-me preference
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('saved_remember_me', _rememberMe);
-      if (_rememberMe) {
-        await prefs.setString('saved_login_username', username);
-      } else {
-        await prefs.remove('saved_login_username');
-      }
-    } catch (_) {}
 
     final result = await _authService.login(
       loginId: username,
@@ -177,6 +153,7 @@ class _LoginPageState extends State<LoginPage> {
         await LocalStorageService.clearUserSession();
         setState(() {
           _errorMessage = 'Invalid user session returned by server.';
+          _canResetAccessPoint = false;
         });
         return;
       }
@@ -195,6 +172,9 @@ class _LoginPageState extends State<LoginPage> {
     } else {
       setState(() {
         _errorMessage = result.errorMessage ?? 'Invalid login credentials.';
+        _canResetAccessPoint =
+            defaultTargetPlatform == TargetPlatform.iOS &&
+            result.canResetAccessPoint;
       });
     }
   }
@@ -214,7 +194,10 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
-    setState(() => _errorMessage = null);
+    setState(() {
+      _errorMessage = null;
+      _canResetAccessPoint = false;
+    });
 
     final authResult = await _biometricService.authenticate(
       localizedReason: 'Sign in as ${creds.loginId} with biometrics',
@@ -231,6 +214,7 @@ class _LoginPageState extends State<LoginPage> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _canResetAccessPoint = false;
     });
 
     final result = await _authService.login(
@@ -249,16 +233,10 @@ class _LoginPageState extends State<LoginPage> {
         await LocalStorageService.clearUserSession();
         setState(() {
           _errorMessage = 'Invalid user session returned by server.';
+          _canResetAccessPoint = false;
         });
         return;
       }
-
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        if (prefs.getBool('saved_remember_me') ?? true) {
-          await prefs.setString('saved_login_username', creds.loginId);
-        }
-      } catch (_) {}
 
       await LocalStorageService.setBiometricVerified(true);
       await LocalStorageService.saveLoginTimestamp();
@@ -276,6 +254,9 @@ class _LoginPageState extends State<LoginPage> {
       setState(() {
         _errorMessage = errMsg;
         _serverAuthRejectedCreds = _isBiometricOnlyMode && !isConnectivityErr;
+        _canResetAccessPoint =
+            defaultTargetPlatform == TargetPlatform.iOS &&
+            result.canResetAccessPoint;
       });
     }
   }
@@ -330,6 +311,77 @@ class _LoginPageState extends State<LoginPage> {
       ),
     );
     context.go('/dashboard');
+  }
+
+  Future<void> _handleResetCompanyAccess() async {
+    await LocalStorageService.clearCompanyAccess();
+    if (mounted) {
+      context.go('/company-access');
+    }
+  }
+
+  Widget _buildResetAccessPointButton() {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: TextButton.icon(
+        onPressed: _isLoading ? null : _handleResetCompanyAccess,
+        icon: const Icon(
+          Icons.domain_rounded,
+          size: 16,
+          color: Color(0xFF1342A0),
+        ),
+        label: Text(
+          'Change Company Access ID',
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFF1342A0),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorBanner() {
+    if (_errorMessage == null) return const SizedBox.shrink();
+    final showResetButton =
+        _canResetAccessPoint && defaultTargetPlatform == TargetPlatform.iOS;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          margin: EdgeInsets.only(bottom: showResetButton ? 6 : 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEF2F2),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFFCA5A5)),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.error_outline_rounded,
+                size: 18,
+                color: Color(0xFFDC2626),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _errorMessage!,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFFB91C1C),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (showResetButton) _buildResetAccessPointButton(),
+      ],
+    );
   }
 
   Widget _buildCompanyLogo() {
@@ -543,6 +595,11 @@ class _LoginPageState extends State<LoginPage> {
                                   child: const Text('Update Password'),
                                 ),
                               ),
+                            ],
+                            if (_canResetAccessPoint &&
+                                defaultTargetPlatform == TargetPlatform.iOS) ...[
+                              const SizedBox(height: 6),
+                              _buildResetAccessPointButton(),
                             ],
                           ],
                         ),
@@ -786,87 +843,8 @@ class _LoginPageState extends State<LoginPage> {
                     const SizedBox(height: 14),
 
                     // Error Message Banner (if any)
-                    if (_errorMessage != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEF2F2),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFFCA5A5)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.error_outline_rounded,
-                              size: 18,
-                              color: Color(0xFFDC2626),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _errorMessage!,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: const Color(0xFFB91C1C),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                    _buildErrorBanner(),
 
-                    // 4. Utility Row: Remember Me
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _rememberMe = !_rememberMe;
-                          });
-                        },
-                        behavior: HitTestBehavior.opaque,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: Checkbox(
-                                value: _rememberMe,
-                                activeColor: const Color(0xFF1C64F2),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                side: const BorderSide(
-                                  color: Color(0xFFCBD5E1),
-                                  width: 1.2,
-                                ),
-                                onChanged: (val) {
-                                  setState(() {
-                                    _rememberMe = val ?? false;
-                                  });
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Remember me',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13,
-                                fontWeight: FontWeight.normal,
-                                color: const Color(0xFF475569),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
                     const SizedBox(height: 20),
 
                     // 5. Primary CTA Button (Matching Gradient from Design)

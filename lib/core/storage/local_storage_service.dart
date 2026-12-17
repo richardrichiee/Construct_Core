@@ -319,6 +319,23 @@ class LocalStorageService {
     } catch (_) {}
   }
 
+  /// Clears stored company/tenant access configuration (Access Point,
+  /// Access ID, Logo, BaseUrl) along with active user and biometric sessions.
+  static Future<void> clearCompanyAccess() async {
+    await clearUserSession();
+    await clearBiometricCredentials();
+    await clearBaseUrl();
+    try {
+      final prefs = await _getPrefs();
+      await prefs.remove(keyAccessPoint);
+      await prefs.remove(keyAccessId);
+      await prefs.remove(keyCompanyImageUrl);
+      await _storage.delete(key: keyAccessPoint);
+      await _storage.delete(key: keyAccessId);
+      await _storage.delete(key: keyCompanyImageUrl);
+    } catch (_) {}
+  }
+
   static Future<void> saveLoginTimestamp({DateTime? timestamp}) async {
     try {
       final prefs = await _getPrefs();

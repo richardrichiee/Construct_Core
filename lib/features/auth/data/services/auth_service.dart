@@ -4,13 +4,20 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/app_urls.dart';
 import '../../../../core/storage/local_storage_service.dart';
 import '../models/user_model.dart';
+import 'access_point_service.dart';
 
 class LoginResult {
   final bool isSuccess;
   final UserModel? user;
   final String? errorMessage;
+  final bool canResetAccessPoint;
 
-  LoginResult({required this.isSuccess, this.user, this.errorMessage});
+  LoginResult({
+    required this.isSuccess,
+    this.user,
+    this.errorMessage,
+    this.canResetAccessPoint = false,
+  });
 }
 
 class AuthService {
@@ -21,7 +28,38 @@ class AuthService {
     ),
   );
 
+  bool get _isIOS => defaultTargetPlatform == TargetPlatform.iOS;
+
   Future<LoginResult> login({
+    required String loginId,
+    required String password,
+  }) async {
+    final initialResult = await _performLoginRequest(
+      loginId: loginId,
+      password: password,
+    );
+
+    if (initialResult.isSuccess ||
+        !initialResult.canResetAccessPoint ||
+        !_isIOS) {
+      return initialResult;
+    }
+
+    // On iOS, silently refresh AccessPoint & BaseUrl once using the saved
+    // Access ID and retry before surfacing a server/access-point error.
+    final savedAccessId = await LocalStorageService.getAccessId();
+    if (savedAccessId != null && savedAccessId.trim().isNotEmpty) {
+      final refreshed =
+          await AccessPointService().fetchAccessPoint(savedAccessId.trim());
+      if (refreshed.isSuccess) {
+        return _performLoginRequest(loginId: loginId, password: password);
+      }
+    }
+
+    return initialResult;
+  }
+
+  Future<LoginResult> _performLoginRequest({
     required String loginId,
     required String password,
   }) async {
@@ -32,6 +70,7 @@ class AuthService {
           isSuccess: false,
           errorMessage:
               'Access Point missing. Please reconnect to your company.',
+          canResetAccessPoint: _isIOS,
         );
       }
 
@@ -143,7 +182,11 @@ class AuthService {
         if (data['error'] != null) {
           final errMsg = _extractServerErrorMessage(data);
           if (errMsg != null && errMsg.isNotEmpty) {
-            return LoginResult(isSuccess: false, errorMessage: errMsg);
+            return LoginResult(
+              isSuccess: false,
+              errorMessage: errMsg,
+              canResetAccessPoint: _isIOS,
+            );
           }
         }
       }
@@ -201,12 +244,14 @@ class AuthService {
             (statusCode != null
                 ? 'Server error (HTTP $statusCode). Please contact support or try again.'
                 : 'Unable to connect to server. Please check your network and try again.'),
+        canResetAccessPoint: _isIOS,
       );
     } catch (e) {
       return LoginResult(
         isSuccess: false,
         errorMessage:
             'Unable to connect to server. Please check your network and try again.',
+        canResetAccessPoint: _isIOS,
       );
     }
   }

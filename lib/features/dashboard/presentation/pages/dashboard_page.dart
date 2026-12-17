@@ -30,6 +30,7 @@ import '../widgets/attendance_calendar_widget.dart';
 import '../widgets/dashboard_metrics.dart';
 import '../widgets/leave_balance_chart.dart';
 import '../widgets/today_punch_history_sheet.dart';
+import 'summary_dashboard_page.dart';
 import '../../../settings/presentation/widgets/branch_location_sheet.dart';
 
 class DashboardPage extends StatefulWidget {
@@ -55,6 +56,7 @@ class _DashboardPageState extends State<DashboardPage> {
   bool _isMenuLoading = true;
   bool _canViewLeave = false;
   bool _canViewClaims = false;
+  bool _canViewSummaryDashboard = false;
   bool _hasResolvedUser = false;
   bool _hasLinkedEmployee = false;
   List<MenuItemModel> _menuItems = [];
@@ -343,6 +345,23 @@ class _DashboardPageState extends State<DashboardPage> {
         );
       }
 
+      final resolvedSummaryMenuCode =
+          await LocalStorageService.getMenuCodeForModule(
+            MenuModuleType.summaryDashboard,
+            fallback: 0,
+          );
+      var summaryRights = UserRightsModel.noAccess();
+      if (resolvedSummaryMenuCode > 0) {
+        summaryRights = await safeFetch<UserRightsModel>(
+          _userRightsService.fetchUserRights(
+            menuCode: resolvedSummaryMenuCode,
+            branchId: effectiveHomeBranchId,
+          ),
+          UserRightsModel.noAccess(),
+        );
+      }
+      final canViewSummary = summaryRights.viewRight;
+
       // Determine final selected branch
       BranchModel? finalSelectedBranch = _selectedBranch;
       if (savedBranchId != null && branches.isNotEmpty) {
@@ -513,6 +532,7 @@ class _DashboardPageState extends State<DashboardPage> {
         _menuItems = menus;
         _canViewLeave = leaveRights.viewRight;
         _canViewClaims = claimsRights.viewRight;
+        _canViewSummaryDashboard = canViewSummary;
         _isMenuLoading = false;
 
         if (employeeDetails != null) {
@@ -1758,6 +1778,18 @@ class _DashboardPageState extends State<DashboardPage> {
           child: _buildAppBarLogo(context),
         ),
         actions: [
+          if (_canViewSummaryDashboard)
+            IconButton(
+              icon: const Icon(Icons.analytics_outlined, size: 24),
+              tooltip: 'Business Summary',
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const SummaryDashboardPage(),
+                  ),
+                );
+              },
+            ),
           Stack(
             alignment: Alignment.center,
             children: [
@@ -2068,6 +2100,9 @@ class _DashboardPageState extends State<DashboardPage> {
                     else
                       ..._menuItems
                           .where((m) {
+                            if (m.isDashboard) {
+                              return false;
+                            }
                             if (m.moduleType ==
                                 MenuModuleType.leaveCancellation) {
                               return false;
@@ -2078,6 +2113,11 @@ class _DashboardPageState extends State<DashboardPage> {
                             }
                             if (m.moduleType == MenuModuleType.claim &&
                                 !_canViewClaims) {
+                              return false;
+                            }
+                            if (m.moduleType ==
+                                    MenuModuleType.summaryDashboard &&
+                                !_canViewSummaryDashboard) {
                               return false;
                             }
                             return true;
@@ -2601,30 +2641,40 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _buildAppBarLogo(BuildContext context) {
+    final fallbackAsset = Image.asset(
+      'assets/images/construct_core_text_logo.png',
+      height: 22,
+      alignment: Alignment.centerLeft,
+      fit: BoxFit.contain,
+      errorBuilder: (context, error, stackTrace) => Text(
+        AppConstants.appName,
+        style: GoogleFonts.plusJakartaSans(
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
+          color: AppColors.textPrimary,
+          letterSpacing: -0.4,
+        ),
+      ),
+    );
+
     return GestureDetector(
       onTap: () => Scaffold.of(context).openDrawer(),
       child: Padding(
         padding: const EdgeInsets.only(left: 4),
         child: ConstrainedBox(
           constraints: const BoxConstraints(
-            maxHeight: 26,
+            maxHeight: 28,
             maxWidth: 200,
           ),
-          child: Image.asset(
-            'assets/images/construct_core_text_logo.png',
-            height: 22,
-            alignment: Alignment.centerLeft,
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) => Text(
-              AppConstants.appName,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
-                letterSpacing: -0.4,
-              ),
-            ),
-          ),
+          child: (_companyImageUrl != null && _companyImageUrl!.isNotEmpty)
+              ? Image.network(
+                  _companyImageUrl!,
+                  height: 26,
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) => fallbackAsset,
+                )
+              : fallbackAsset,
         ),
       ),
     );
@@ -2643,6 +2693,10 @@ class _DashboardPageState extends State<DashboardPage> {
       MenuModuleType.claim,
       fallback: 5121,
     );
+    final summaryMenuCode = await LocalStorageService.getMenuCodeForModule(
+      MenuModuleType.summaryDashboard,
+      fallback: 0,
+    );
     final rightsResults = await Future.wait([
       _userRightsService.fetchUserRights(
         menuCode: leaveMenuCode,
@@ -2652,12 +2706,21 @@ class _DashboardPageState extends State<DashboardPage> {
         menuCode: claimMenuCode,
         branchId: effectiveHomeBranchId,
       ),
+      if (summaryMenuCode > 0)
+        _userRightsService.fetchUserRights(
+          menuCode: summaryMenuCode,
+          branchId: effectiveHomeBranchId,
+        )
+      else
+        Future.value(UserRightsModel.noAccess()),
     ]);
+    final canViewSummary = rightsResults[2].viewRight;
     if (mounted) {
       setState(() {
         _menuItems = menus;
         _canViewLeave = rightsResults[0].viewRight;
         _canViewClaims = rightsResults[1].viewRight;
+        _canViewSummaryDashboard = canViewSummary;
         _isMenuLoading = false;
       });
     }
@@ -2689,6 +2752,12 @@ class _DashboardPageState extends State<DashboardPage> {
         icon = Icons.notifications_rounded;
         iconBg = const Color(0xFFE0F2FE);
         iconColor = const Color(0xFF0284C7);
+        break;
+      case MenuModuleType.employeeDashboard:
+      case MenuModuleType.summaryDashboard:
+        icon = Icons.analytics_rounded;
+        iconBg = const Color(0xFFEFF6FF);
+        iconColor = AppColors.primary;
         break;
       case MenuModuleType.unknown:
         icon = Icons.construction_rounded;
@@ -2722,6 +2791,15 @@ class _DashboardPageState extends State<DashboardPage> {
         break;
       case MenuModuleType.notifications:
         context.push('/notifications');
+        break;
+      case MenuModuleType.employeeDashboard:
+        break;
+      case MenuModuleType.summaryDashboard:
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => const SummaryDashboardPage(),
+          ),
+        );
         break;
       case MenuModuleType.unknown:
         ScaffoldMessenger.of(context).showSnackBar(

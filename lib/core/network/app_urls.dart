@@ -481,4 +481,14 @@ class AppUrls {
     final time = timestamp;
     return '${baseUrl}api/Construction/ChangePassWord/v1/Details/$id/$time/$accessPoint';
   }
+
+  /// Endpoint: GET /api/Construction/Mobile/v1/DashBoard/{accessPoint}/{timeStamp}/{UserID}/{Type}
+  static String getMobileDashboardUrl({
+    required String accessPoint,
+    required int userId,
+    required String type,
+  }) {
+    final time = timestamp;
+    return '${baseUrl}api/Construction/Mobile/v1/DashBoard/$accessPoint/$time/$userId/$type';
+  }
 }

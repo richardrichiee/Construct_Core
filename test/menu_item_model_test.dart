@@ -13,6 +13,21 @@ void main() {
         MenuItemModel.fromJson({'Value': 5057, 'Name': 'Daily Attendance'});
     final unknown =
         MenuItemModel.fromJson({'Value': 5999, 'Name': 'Material Request'});
+    final employeeDash = MenuItemModel.fromJson({
+      'Value': 6002,
+      'Name': 'Staff Overview',
+      'DashBoard': 1,
+    });
+    final projectDash = MenuItemModel.fromJson({
+      'Value': 6001,
+      'Name': 'Finance Overview',
+      'DashBoard': 1,
+    });
+    final genericDash = MenuItemModel.fromJson({
+      'Value': 6000,
+      'Name': 'Dash Board',
+      'DashBoard': 1,
+    });
 
     expect(claim.value, 5121);
     expect(claim.name, 'Claim');
@@ -28,6 +43,15 @@ void main() {
 
     expect(unknown.value, 5999);
     expect(unknown.moduleType, MenuModuleType.unknown);
+
+    expect(employeeDash.moduleType, MenuModuleType.employeeDashboard);
+    expect(employeeDash.isDashboard, isTrue);
+
+    expect(projectDash.moduleType, MenuModuleType.summaryDashboard);
+    expect(projectDash.isDashboard, isTrue);
+
+    expect(genericDash.moduleType, MenuModuleType.unknown);
+    expect(genericDash.isDashboard, isTrue);
   });
 
   test('LocalStorageService resolves cached dynamic MenuCodes by module', () async {

@@ -171,11 +171,12 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<({String loginId, String password})?>
-      _showConfirmCredentialsDialog() async {
+  _showConfirmCredentialsDialog() async {
     final prefs = await SharedPreferences.getInstance();
     final savedUsername = prefs.getString('saved_login_username') ?? '';
-    final initialLoginId =
-        savedUsername.isNotEmpty ? savedUsername : (_user?.userName ?? '');
+    final initialLoginId = savedUsername.isNotEmpty
+        ? savedUsername
+        : (_user?.userName ?? '');
 
     final loginIdController = TextEditingController(text: initialLoginId);
     final passwordController = TextEditingController();
@@ -300,7 +301,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             setDialogState(() {
                               isVerifying = false;
                               dialogError =
-                                  loginRes.errorMessage ?? 'Invalid credentials.';
+                                  loginRes.errorMessage ??
+                                  'Invalid credentials.';
                             });
                           }
                         },
@@ -345,9 +347,7 @@ class _SettingsPageState extends State<SettingsPage> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.error,
-              ),
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('Sign Out'),
             ),
@@ -453,7 +453,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             iconBg: const Color(0xFFECFDF5),
                             iconColor: const Color(0xFF059669),
                             title: 'Biometric Login',
-                            subtitle: 'Use Fingerprint / Face unlock to sign in',
+                            subtitle:
+                                'Use Fingerprint / Face unlock to sign in',
                             value: _biometricLogin,
                             onChanged: _handleBiometricToggle,
                           ),
@@ -565,7 +566,10 @@ class _SettingsPageState extends State<SettingsPage> {
               onTap: () => context.go('/profile'),
               borderRadius: BorderRadius.circular(10),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFEFF6FF),
                   borderRadius: BorderRadius.circular(10),

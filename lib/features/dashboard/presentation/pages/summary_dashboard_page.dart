@@ -6,7 +6,12 @@ import '../../data/services/summary_dashboard_service.dart';
 import '../widgets/summary_dashboard_view.dart';
 
 class SummaryDashboardPage extends StatefulWidget {
-  const SummaryDashboardPage({super.key});
+  final String title;
+
+  const SummaryDashboardPage({
+    super.key,
+    this.title = 'Business Summary',
+  });
 
   @override
   State<SummaryDashboardPage> createState() => _SummaryDashboardPageState();
@@ -57,9 +62,9 @@ class _SummaryDashboardPageState extends State<SummaryDashboardPage> {
           ),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
-          'Business Summary',
-          style: TextStyle(
+        title: Text(
+          widget.title,
+          style: const TextStyle(
             color: AppColors.textPrimary,
             fontSize: 17,
             fontWeight: FontWeight.bold,

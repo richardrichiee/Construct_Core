@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -42,7 +41,6 @@ class _LoginPageState extends State<LoginPage> {
   bool _allowPasswordFallback = false;
   bool _serverAuthRejectedCreds = false;
   bool _autoPromptTriggered = false;
-  bool _canResetAccessPoint = false;
   String? _biometricLoginId;
   String? _errorMessage;
   String? _companyImageUrl;
@@ -126,7 +124,6 @@ class _LoginPageState extends State<LoginPage> {
       setState(() {
         _errorMessage =
             'Please enter both your work email/username and password';
-        _canResetAccessPoint = false;
       });
       return;
     }
@@ -134,7 +131,6 @@ class _LoginPageState extends State<LoginPage> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
-      _canResetAccessPoint = false;
     });
 
     final result = await _authService.login(
@@ -153,7 +149,6 @@ class _LoginPageState extends State<LoginPage> {
         await LocalStorageService.clearUserSession();
         setState(() {
           _errorMessage = 'Invalid user session returned by server.';
-          _canResetAccessPoint = false;
         });
         return;
       }
@@ -170,11 +165,12 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted) return;
       await _completeLoginSuccess(result.user!);
     } else {
+      if (result.canResetAccessPoint) {
+        await _handleResetCompanyAccess(reasonMessage: result.errorMessage);
+        return;
+      }
       setState(() {
         _errorMessage = result.errorMessage ?? 'Invalid login credentials.';
-        _canResetAccessPoint =
-            defaultTargetPlatform == TargetPlatform.iOS &&
-            result.canResetAccessPoint;
       });
     }
   }
@@ -194,10 +190,7 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
-    setState(() {
-      _errorMessage = null;
-      _canResetAccessPoint = false;
-    });
+    setState(() => _errorMessage = null);
 
     final authResult = await _biometricService.authenticate(
       localizedReason: 'Sign in as ${creds.loginId} with biometrics',
@@ -214,7 +207,6 @@ class _LoginPageState extends State<LoginPage> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
-      _canResetAccessPoint = false;
     });
 
     final result = await _authService.login(
@@ -233,7 +225,6 @@ class _LoginPageState extends State<LoginPage> {
         await LocalStorageService.clearUserSession();
         setState(() {
           _errorMessage = 'Invalid user session returned by server.';
-          _canResetAccessPoint = false;
         });
         return;
       }
@@ -245,6 +236,10 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted) return;
       await _completeLoginSuccess(result.user!);
     } else {
+      if (result.canResetAccessPoint) {
+        await _handleResetCompanyAccess(reasonMessage: result.errorMessage);
+        return;
+      }
       final errMsg =
           result.errorMessage ??
           'Biometric sign-in failed. Please enter your password.';
@@ -254,9 +249,6 @@ class _LoginPageState extends State<LoginPage> {
       setState(() {
         _errorMessage = errMsg;
         _serverAuthRejectedCreds = _isBiometricOnlyMode && !isConnectivityErr;
-        _canResetAccessPoint =
-            defaultTargetPlatform == TargetPlatform.iOS &&
-            result.canResetAccessPoint;
       });
     }
   }
@@ -313,74 +305,52 @@ class _LoginPageState extends State<LoginPage> {
     context.go('/dashboard');
   }
 
-  Future<void> _handleResetCompanyAccess() async {
+  Future<void> _handleResetCompanyAccess({String? reasonMessage}) async {
     await LocalStorageService.clearCompanyAccess();
-    if (mounted) {
-      context.go('/company-access');
+    if (!mounted) return;
+    if (reasonMessage != null && reasonMessage.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(reasonMessage),
+          backgroundColor: const Color(0xFFB91C1C),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
-  }
-
-  Widget _buildResetAccessPointButton() {
-    return Align(
-      alignment: Alignment.centerRight,
-      child: TextButton.icon(
-        onPressed: _isLoading ? null : _handleResetCompanyAccess,
-        icon: const Icon(
-          Icons.domain_rounded,
-          size: 16,
-          color: Color(0xFF1342A0),
-        ),
-        label: Text(
-          'Change Company Access ID',
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: const Color(0xFF1342A0),
-          ),
-        ),
-      ),
-    );
+    context.go('/company-access');
   }
 
   Widget _buildErrorBanner() {
     if (_errorMessage == null) return const SizedBox.shrink();
-    final showResetButton =
-        _canResetAccessPoint && defaultTargetPlatform == TargetPlatform.iOS;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          margin: EdgeInsets.only(bottom: showResetButton ? 6 : 12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFEF2F2),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFFCA5A5)),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFFCA5A5)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 18,
+            color: Color(0xFFDC2626),
           ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.error_outline_rounded,
-                size: 18,
-                color: Color(0xFFDC2626),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _errorMessage!,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFFB91C1C),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _errorMessage!,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFFB91C1C),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-        if (showResetButton) _buildResetAccessPointButton(),
-      ],
+        ],
+      ),
     );
   }
 
@@ -595,11 +565,6 @@ class _LoginPageState extends State<LoginPage> {
                                   child: const Text('Update Password'),
                                 ),
                               ),
-                            ],
-                            if (_canResetAccessPoint &&
-                                defaultTargetPlatform == TargetPlatform.iOS) ...[
-                              const SizedBox(height: 6),
-                              _buildResetAccessPointButton(),
                             ],
                           ],
                         ),

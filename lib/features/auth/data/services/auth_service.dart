@@ -28,8 +28,6 @@ class AuthService {
     ),
   );
 
-  bool get _isIOS => defaultTargetPlatform == TargetPlatform.iOS;
-
   Future<LoginResult> login({
     required String loginId,
     required String password,
@@ -39,14 +37,12 @@ class AuthService {
       password: password,
     );
 
-    if (initialResult.isSuccess ||
-        !initialResult.canResetAccessPoint ||
-        !_isIOS) {
+    if (initialResult.isSuccess || !initialResult.canResetAccessPoint) {
       return initialResult;
     }
 
-    // On iOS, silently refresh AccessPoint & BaseUrl once using the saved
-    // Access ID and retry before surfacing a server/access-point error.
+    // Silently refresh AccessPoint & BaseUrl once using the saved Access ID
+    // and retry before surfacing a server/access-point error.
     final savedAccessId = await LocalStorageService.getAccessId();
     if (savedAccessId != null && savedAccessId.trim().isNotEmpty) {
       final refreshed =
@@ -70,7 +66,7 @@ class AuthService {
           isSuccess: false,
           errorMessage:
               'Access Point missing. Please reconnect to your company.',
-          canResetAccessPoint: _isIOS,
+          canResetAccessPoint: true,
         );
       }
 
@@ -185,7 +181,7 @@ class AuthService {
             return LoginResult(
               isSuccess: false,
               errorMessage: errMsg,
-              canResetAccessPoint: _isIOS,
+              canResetAccessPoint: true,
             );
           }
         }
@@ -244,14 +240,14 @@ class AuthService {
             (statusCode != null
                 ? 'Server error (HTTP $statusCode). Please contact support or try again.'
                 : 'Unable to connect to server. Please check your network and try again.'),
-        canResetAccessPoint: _isIOS,
+        canResetAccessPoint: true,
       );
     } catch (e) {
       return LoginResult(
         isSuccess: false,
         errorMessage:
             'Unable to connect to server. Please check your network and try again.',
-        canResetAccessPoint: _isIOS,
+        canResetAccessPoint: true,
       );
     }
   }

@@ -56,15 +56,10 @@ class MenuItemModel {
 
   MenuModuleType get moduleType {
     final lower = name.trim().toLowerCase();
-    final compact = lower.replaceAll(RegExp(r'\s+'), '');
-    if (value == 6002 || compact.contains('employeedashboard')) {
+    if (value == 6002) {
       return MenuModuleType.employeeDashboard;
     }
-    if (isDashboard ||
-        value == 6000 ||
-        value == 6001 ||
-        lower.contains('summary') ||
-        compact.contains('dashboard')) {
+    if (value == 6001) {
       return MenuModuleType.summaryDashboard;
     }
     if (value == 5121 ||

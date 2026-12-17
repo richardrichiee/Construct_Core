@@ -4,8 +4,13 @@ import '../../../../app/theme/app_theme.dart';
 
 class MainShellPage extends StatelessWidget {
   final StatefulNavigationShell navigationShell;
+  final GlobalKey<NavigatorState>? homeNavigatorKey;
 
-  const MainShellPage({super.key, required this.navigationShell});
+  const MainShellPage({
+    super.key,
+    required this.navigationShell,
+    this.homeNavigatorKey,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -34,9 +39,15 @@ class MainShellPage extends StatelessWidget {
             indicatorColor: AppColors.primary.withValues(alpha: 0.1),
             selectedIndex: navigationShell.currentIndex,
             onDestinationSelected: (index) {
+              if (index == 0) {
+                homeNavigatorKey?.currentState?.popUntil(
+                  (route) => route.isFirst,
+                );
+              }
               navigationShell.goBranch(
                 index,
-                initialLocation: index == navigationShell.currentIndex,
+                initialLocation:
+                    index == 0 || index == navigationShell.currentIndex,
               );
             },
             destinations: const [

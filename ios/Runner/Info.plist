@@ -75,5 +75,7 @@
 	<string>Use Face ID to verify your identity and sign in quickly.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Construct Core uses your location to verify attendance check-in and check-out at your assigned branch.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Construct Core uses your location to verify attendance check-in and check-out at your assigned branch.</string>
 </dict>
 </plist>
